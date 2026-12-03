@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@theme {
+  --color-carolina: #4B9CD3;
+  --color-unc-navy: #13294B;
+  --color-ice-blue: #EAF5FC;
+}
 
 :root {
   --background: #ffffff;

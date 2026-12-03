@@ -1,69 +1,183 @@
-import Image from "next/image";
+
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import type { User } from "@supabase/supabase-js";
+import "@/app/globals.css";
+import MarketplaceListings from "@/components/MarketplaceListings";
+
+const supabase = createClient();
 
 export default function Home() {
+  const router = useRouter();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Check whether the visitor is logged in.
+  useEffect(() => {
+    async function checkUser() {
+      const { data } = await supabase.auth.getUser();
+      setUser(data.user);
+      setLoading(false);
+    }
+
+    void checkUser();
+
+    const { data: listener } =
+      supabase.auth.onAuthStateChange((_event, session) => {
+        setUser(session?.user ?? null);
+      });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Log the user out.
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setUser(null);
+    router.refresh();
+  }
+
+  const displayName =
+    user?.user_metadata?.name || user?.email || "Tar Heel";
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-ice-blue">
+
+      {/* NAVIGATION */}
+      <nav className="bg-carolina border-b border-white/20">
+        <div className="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
+
+          <Link href="/" className="text-2xl font-extrabold text-white">
+            HeelDeals
+          </Link>
+
+          <div className="flex items-center gap-5 text-sm font-medium text-white">
+
+            {loading ? (
+              <span>Loading...</span>
+            ) : user ? (
+              <>
+                <span className="hidden md:inline">
+                  Hi, {displayName}!
+                </span>
+
+                <Link href="/favorites" className="hover:underline">
+                  Favorites
+                </Link>
+
+                <Link
+                  href="/messages"
+                  className="text-white font-semibold hover:underline"
+                >
+                  Messages
+                </Link>
+
+                <Link
+                  href="/my-listings"
+                  className="text-white font-semibold hover:underline"
+                >
+                  My Listings
+                </Link>
+
+                <Link href="/sell" className="hover:underline">
+                  Sell
+                </Link>
+
+                <button
+                  onClick={handleLogout}
+                  className="bg-white text-unc-navy px-4 py-2 rounded-lg hover:bg-ice-blue cursor-pointer"
+                >
+                  Log Out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className="hover:underline">
+                  Log In
+                </Link>
+
+                <Link
+                  href="/signup"
+                  className="bg-white text-unc-navy px-4 py-2 rounded-lg hover:bg-ice-blue"
+                >
+                  Sign Up
+                </Link>
+              </>
+            )}
+
+          </div>
+        </div>
+      </nav>
+
+      {/* HERO SECTION */}
+      <section className="bg-carolina text-white">
+        <div className="max-w-7xl mx-auto px-6 py-24 text-center">
+
+          <p className="uppercase tracking-widest text-sm font-semibold mb-5">
+            The UNC Student Marketplace
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+          <h1 className="text-4xl md:text-6xl font-extrabold mb-6">
+            Your Campus.
+            <br />
+            Your Marketplace.
+          </h1>
+
+          <p className="text-lg md:text-xl max-w-2xl mx-auto mb-9 text-white/90">
+            Buy, sell, and discover deals with fellow Tar Heels.
+            From textbooks to furniture, find everything you need
+            right here in Chapel Hill.
+          </p>
+
+          <Link
+            href={user ? "/sell" : "/signup"}
+            className="inline-block bg-white text-unc-navy px-8 py-4 rounded-xl font-bold hover:bg-ice-blue transition"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            {user ? "Sell an Item" : "Get Started"}
+          </Link>
+
         </div>
-      </main>
-    </div>
+      </section>
+
+      {/* MARKETPLACE SECTION */}
+      <section className="max-w-7xl mx-auto px-6 py-16">
+
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <h2 className="text-3xl font-bold text-unc-navy">
+              Explore HeelDeals
+            </h2>
+
+            <p className="text-gray-600 mt-2">
+              Great finds from students around campus.
+            </p>
+          </div>
+        </div>
+
+        <MarketplaceListings />
+      </section>
+
+      {/* FOOTER */}
+      <footer className="bg-unc-navy text-white py-8 text-center">
+        <p className="font-bold text-lg">HeelDeals</p>
+        <p className="text-sm text-white/70 mt-2">
+          Made for Tar Heels, by Tar Heels.
+        </p>
+      </footer>
+
+    </main>
   );
 }
