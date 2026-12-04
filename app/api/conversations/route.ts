@@ -4,9 +4,10 @@ import { db } from "@/server/db";
 import {
   conversations,
   listings,
+  messages,
 } from "@/server/db/schema";
 import { createClient } from "@/lib/supabase/server";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,9 +47,15 @@ export async function GET() {
         eq(conversations.listingId, listings.id)
       )
       .where(
-        or(
-          eq(conversations.buyerId, user.id),
-          eq(conversations.sellerId, user.id)
+        and(
+          or(
+            eq(conversations.buyerId, user.id),
+            eq(conversations.sellerId, user.id)
+          ),
+          inArray(
+            conversations.id,
+            db.select({ conversationId: messages.conversationId }).from(messages)
+          )
         )
       )
       .orderBy(desc(conversations.createdAt));
@@ -65,7 +72,7 @@ export async function GET() {
 }
 
 // POST /api/conversations
-// Starts a new conversation about a listing.
+// Looks up an existing conversation without creating a new one.
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
@@ -82,8 +89,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const listingId = body?.listingId;
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
+
+    const listingId =
+      body && typeof body === "object" && "listingId" in body
+        ? body.listingId
+        : undefined;
 
     if (
       typeof listingId !== "string" ||
@@ -126,11 +146,26 @@ export async function POST(request: Request) {
       .limit(1);
 
     if (existingConversation) {
-      return NextResponse.json({
-        success: true,
-        conversation: existingConversation,
-        existing: true,
-      });
+      const [firstMessage] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(eq(messages.conversationId, existingConversation.id))
+        .limit(1);
+
+      if (firstMessage) {
+        return NextResponse.json({
+          success: true,
+          conversation: existingConversation,
+          existing: true,
+        });
+      }
+    }
+
+    if (listing.sellerId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot message yourself." },
+        { status: 400 }
+      );
     }
 
     if (listing.status !== "available") {
@@ -140,60 +175,16 @@ export async function POST(request: Request) {
       );
     }
 
-    // Users should not contact themselves.
-    if (listing.sellerId === user.id) {
-      return NextResponse.json(
-        { error: "You cannot message yourself." },
-        { status: 400 }
-      );
-    }
-
-    // Create the conversation.
-    // The database uniqueness constraint prevents duplicates.
-    const [newConversation] = await db
-      .insert(conversations)
-      .values({
-        listingId,
-        buyerId: user.id,
-        sellerId: listing.sellerId,
-      })
-      .onConflictDoNothing()
-      .returning();
-
-    // If two requests happened simultaneously,
-    // retrieve the conversation that was created first.
-    const conversation =
-      newConversation ??
-      (
-        await db
-          .select()
-          .from(conversations)
-          .where(
-            and(
-              eq(conversations.listingId, listingId),
-              eq(conversations.buyerId, user.id)
-            )
-          )
-          .limit(1)
-      )[0];
-
-    if (!conversation) {
-      throw new Error("Could not retrieve conversation.");
-    }
-
-    return NextResponse.json(
-      {
-        success: true,
-        conversation,
-        existing: !newConversation,
-      },
-      { status: newConversation ? 201 : 200 }
-    );
+    return NextResponse.json({
+      success: true,
+      conversation: null,
+      existing: false,
+    });
   } catch (error) {
-    console.error("Error creating conversation:", error);
+    console.error("Error looking up conversation:", error);
 
     return NextResponse.json(
-      { error: "Failed to create conversation." },
+      { error: "Failed to check for an existing conversation." },
       { status: 500 }
     );
   }

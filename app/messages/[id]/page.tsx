@@ -8,7 +8,12 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import {
+  useParams,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 
 type Conversation = {
   id: string;
@@ -35,6 +40,9 @@ type ChatResponse = {
 function ChatContent() {
   const params = useParams<{ id: string }>();
   const id = params.id;
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const listingId = searchParams.get("listingId");
 
   const [conversation, setConversation] =
     useState<Conversation | null>(null);
@@ -58,6 +66,46 @@ function ChatContent() {
       fetching = true;
 
       try {
+        if (id === "new") {
+          if (!listingId) {
+            throw new Error("A listing is required to start a chat.");
+          }
+
+          const supabase = createClient();
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+
+          if (!user) {
+            router.replace("/login");
+            return;
+          }
+
+          const response = await fetch(
+            `/api/listings/${encodeURIComponent(listingId)}`,
+            { cache: "no-store" }
+          );
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || "Failed to load listing.");
+          }
+
+          if (!active) return;
+
+          setConversation({
+            id: "new",
+            listingId: data.id,
+            buyerId: user.id,
+            sellerId: data.sellerId,
+            listingTitle: data.title,
+          });
+          setMessages([]);
+          setCurrentUserId(user.id);
+          setError("");
+          return;
+        }
+
         const response = await fetch(
           `/api/conversations/${encodeURIComponent(id)}/messages`,
           { cache: "no-store" }
@@ -95,15 +143,18 @@ function ChatContent() {
 
     void loadMessages();
 
-    const interval = setInterval(() => {
-      void loadMessages();
-    }, 5000);
+    const interval =
+      id === "new"
+        ? null
+        : setInterval(() => {
+            void loadMessages();
+          }, 5000);
 
     return () => {
       active = false;
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
-  }, [id]);
+  }, [id, listingId, router]);
 
   // Scroll down when a new message arrives.
   useEffect(() => {
@@ -132,7 +183,9 @@ function ChatContent() {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ content }),
+          body: JSON.stringify(
+            id === "new" ? { content, listingId } : { content }
+          ),
         }
       );
 
@@ -153,6 +206,10 @@ function ChatContent() {
       );
 
       setDraft("");
+
+      if (id === "new" && result.conversation?.id) {
+        router.replace(`/messages/${result.conversation.id}`);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -239,7 +296,7 @@ function ChatContent() {
                     </p>
 
                     <p className="text-gray-500 text-sm mt-2">
-                      Start the conversation by sending a message.
+                      Send a message to start this conversation. It will appear in your inbox after you send it.
                     </p>
                   </div>
                 </div>

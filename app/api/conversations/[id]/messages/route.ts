@@ -7,7 +7,7 @@ import {
   messages,
 } from "@/server/db/schema";
 import { createClient } from "@/lib/supabase/server";
-import { eq, asc } from "drizzle-orm";
+import { and, eq, asc } from "drizzle-orm";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -129,6 +129,138 @@ export async function POST(
       );
     }
 
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
+
+    const content =
+      body &&
+      typeof body === "object" &&
+      "content" in body &&
+      typeof body.content === "string"
+        ? body.content.trim()
+        : "";
+
+    if (content.length === 0 || content.length > 2000) {
+      return NextResponse.json(
+        { error: "Message must be between 1 and 2000 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (id === "new") {
+      const listingId =
+        body && typeof body === "object" && "listingId" in body
+          ? body.listingId
+          : undefined;
+
+      if (
+        typeof listingId !== "string" ||
+        !uuidPattern.test(listingId)
+      ) {
+        return NextResponse.json(
+          { error: "Invalid listing ID." },
+          { status: 400 }
+        );
+      }
+
+      const [listing] = await db
+        .select({
+          id: listings.id,
+          sellerId: listings.sellerId,
+          status: listings.status,
+        })
+        .from(listings)
+        .where(eq(listings.id, listingId))
+        .limit(1);
+
+      if (!listing) {
+        return NextResponse.json(
+          { error: "Listing not found." },
+          { status: 404 }
+        );
+      }
+
+      if (listing.status !== "available") {
+        return NextResponse.json(
+          { error: "This listing is no longer available." },
+          { status: 400 }
+        );
+      }
+
+      if (listing.sellerId === user.id) {
+        return NextResponse.json(
+          { error: "You cannot message yourself." },
+          { status: 400 }
+        );
+      }
+
+      const result = await db.transaction(async (tx) => {
+        let [conversation] = await tx
+          .select()
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.listingId, listingId),
+              eq(conversations.buyerId, user.id)
+            )
+          )
+          .limit(1);
+
+        if (!conversation) {
+          [conversation] = await tx
+            .insert(conversations)
+            .values({
+              listingId,
+              buyerId: user.id,
+              sellerId: listing.sellerId,
+            })
+            .onConflictDoNothing()
+            .returning();
+        }
+
+        if (!conversation) {
+          [conversation] = await tx
+            .select()
+            .from(conversations)
+            .where(
+              and(
+                eq(conversations.listingId, listingId),
+                eq(conversations.buyerId, user.id)
+              )
+            )
+            .limit(1);
+        }
+
+        if (!conversation) {
+          throw new Error("Could not retrieve conversation.");
+        }
+
+        const [newMessage] = await tx
+          .insert(messages)
+          .values({
+            conversationId: conversation.id,
+            senderId: user.id,
+            content,
+          })
+          .returning();
+
+        return { conversation, message: newMessage };
+      });
+
+      return NextResponse.json(
+        { success: true, ...result },
+        { status: 201 }
+      );
+    }
+
     if (!uuidPattern.test(id)) {
       return NextResponse.json(
         { error: "Invalid conversation ID." },
@@ -156,32 +288,6 @@ export async function POST(
       return NextResponse.json(
         { error: "You cannot send messages here." },
         { status: 403 }
-      );
-    }
-
-    let body: unknown;
-
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid request body." },
-        { status: 400 }
-      );
-    }
-
-    const content =
-      body &&
-      typeof body === "object" &&
-      "content" in body &&
-      typeof body.content === "string"
-        ? body.content.trim()
-        : "";
-
-    if (content.length === 0 || content.length > 2000) {
-      return NextResponse.json(
-        { error: "Message must be between 1 and 2000 characters." },
-        { status: 400 }
       );
     }
 

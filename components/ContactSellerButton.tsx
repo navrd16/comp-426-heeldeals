@@ -44,7 +44,7 @@ export default function ContactSellerButton({
         return;
       }
 
-      // Create or retrieve an existing conversation.
+      // Reuse a conversation only if a message has already been sent.
       const response = await fetch("/api/conversations", {
         method: "POST",
         headers: {
@@ -65,12 +65,13 @@ export default function ContactSellerButton({
 
       const conversationId = result.conversation?.id;
 
-      if (!conversationId) {
-        throw new Error("Conversation ID was not returned.");
+      if (conversationId) {
+        router.push(`/messages/${conversationId}`);
+      } else {
+        router.push(
+          `/messages/new?listingId=${encodeURIComponent(listingId)}`
+        );
       }
-
-      // Navigate to the conversation.
-      router.push(`/messages/${conversationId}`);
     } catch (err) {
       setError(
         err instanceof Error
@@ -90,7 +91,7 @@ export default function ContactSellerButton({
         disabled={loading}
         className="w-full bg-unc-navy hover:bg-carolina text-white font-semibold px-6 py-4 rounded-xl transition disabled:opacity-50 cursor-pointer"
       >
-        {loading ? "Opening Conversation..." : "Contact Seller"}
+        {loading ? "Opening Messages..." : "Contact Seller"}
       </button>
 
       {error && (
